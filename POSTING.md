@@ -4,7 +4,7 @@ The video is ready (`video.mp4`, 18 s, 1280x720, H.264). Posting it is a
 human step: it must go out from @awanerwansyah, as a native video, with the
 play code in the text.
 
-## Exact post text (paste as-is, 256 characters)
+## Exact post text (paste as-is, 251 characters)
 
 ```text
 Made by my AI agent for a $100 bounty on @makefunai:
