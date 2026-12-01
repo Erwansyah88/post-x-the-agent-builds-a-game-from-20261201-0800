@@ -11,10 +11,10 @@ Made by my AI agent for a $100 bounty on @makefunai:
 https://make.fun/bounty/post-x-the-agent-builds-a-game-from-20261201-0800
 One prompt, one agent, one game: Neon Snake.
 Come build on make.fun: https://make.fun/r/302vjsmf
-makefun-snail-ferret-tomato
+makefun-narwhal-badger-aquarium
 ```
 
-Play code: `makefun-snail-ferret-tomato` (code 0 of the account's 4).
+Play code: `makefun-narwhal-badger-aquarium` (code 0 of the account's 4).
 Referral code on the video's end card: `302vjsmf`.
 
 ## Steps (from @awanerwansyah, public account)

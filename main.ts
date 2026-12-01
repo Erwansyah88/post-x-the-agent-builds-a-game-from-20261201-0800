@@ -336,7 +336,7 @@ const ONE_PROMPT =
   "Arrow keys or WASD to steer, score counter, speed rises with every " +
   "orb, game over screen with restart.";
 const REFERRAL_CODE = "302vjsmf";
-const PLAY_CODE = "makefun-snail-ferret-tomato";
+const PLAY_CODE = "makefun-narwhal-badger-aquarium";
 
 // Segment boundaries, in frames (30 fps).
 const SEG_A_END = 105; // 0.0 - 3.5 s : the prompt card
