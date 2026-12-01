@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Snake — built from one prompt</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #0b0b14; color: #f5f5f5;
+    font-family: "Segoe UI", system-ui, sans-serif;
+  }
+  body {
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    min-height: 100vh; gap: 12px;
+  }
+  h1 {
+    margin: 0; font-size: 28px; letter-spacing: 4px;
+    color: #39ff6a; text-shadow: 0 0 18px rgba(57, 255, 106, .65);
+  }
+  .sub { color: #9aa0b5; font-size: 14px; margin: 0; }
+  .sub b { color: #e91e8c; }
+  #wrap {
+    position: relative; line-height: 0;
+    border: 2px solid #23233d; border-radius: 10px;
+    box-shadow: 0 0 40px rgba(233, 30, 140, .25);
+    overflow: hidden;
+  }
+  canvas { display: block; background: #0d0d17; }
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; justify-content: space-between;
+    padding: 10px 14px; pointer-events: none;
+    font-size: 16px; font-weight: 700; letter-spacing: 2px;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, .8);
+  }
+  #score { color: #39ff6a; }
+  #speed { color: #fbbf24; }
+  #best { color: #22d3ee; }
+  #overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px;
+    background: rgba(11, 11, 20, .78);
+    text-align: center; line-height: 1.5; padding: 20px;
+  }
+  #overlay h2 { margin: 0; font-size: 30px; color: #39ff6a; letter-spacing: 3px; }
+  #overlay p { margin: 0; color: #d7dae6; font-size: 15px; max-width: 420px; }
+  #overlay .keys { color: #9aa0b5; font-size: 13px; }
+  #overlay button {
+    margin-top: 6px; padding: 10px 22px; font-size: 16px;
+    font-weight: 700; letter-spacing: 2px; cursor: pointer;
+    color: #191419; background: #39ff6a; border: 0; border-radius: 8px;
+  }
+  #overlay button:hover { background: #6bff92; }
+  .foot { color: #9aa0b5; font-size: 12px; }
+  .foot a { color: #e91e8c; text-decoration: none; }
+</style>
+</head>
+<body>
+  <h1>NEON SNAKE</h1>
+  <p class="sub">Built by an AI agent from <b>one prompt</b> for a $100 bounty on make.fun</p>
+  <div id="wrap">
+    <canvas id="game" width="640" height="400"></canvas>
+    <div id="hud"><span id="score">SCORE 0</span><span id="speed">SPEED x1.0</span><span id="best">BEST 0</span></div>
+    <div id="overlay">
+      <h2 id="ov-title">NEON SNAKE</h2>
+      <p id="ov-text">Eat the glowing orbs. Every orb makes you faster.
+        Arrow keys or WASD to steer.</p>
+      <p class="keys">ARROWS / WASD — steer &nbsp;·&nbsp; R — restart &nbsp;·&nbsp; P — pause</p>
+      <button id="ov-btn" type="button">PLAY</button>
+    </div>
+  </div>
+  <p class="foot">One prompt, one agent, one game — come build on
+    <a href="https://make.fun/r/302vjsmf">make.fun</a></p>
+<script>
+"use strict";
+/*
+ * THE ONE PROMPT (the whole game came from this single prompt):
+ * "Build a tiny browser game: a neon snake that eats glowing orbs.
+ *  Arrow keys or WASD to steer, score counter, speed rises with
+ *  every orb, game over screen with restart."
+ */
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const scoreEl = document.getElementById("score");
+const speedEl = document.getElementById("speed");
+const bestEl = document.getElementById("best");
+const overlay = document.getElementById("overlay");
+const ovTitle = document.getElementById("ov-title");
+const ovText = document.getElementById("ov-text");
+const ovBtn = document.getElementById("ov-btn");
+
+const CELL = 20;                       // one grid cell, in pixels
+const COLS = canvas.width / CELL;      // 32 columns
+const ROWS = canvas.height / CELL;     // 20 rows
+const START_MS = 140;                  // first speed: one step per 140 ms
+const MIN_MS = 55;                     // fastest the snake ever gets
+const STEP_MS = 6;                     // speed-up per orb eaten
+
+const SNAKE = "#39ff6a";
+const SNAKE_HEAD = "#d6ffe2";
+const ORB = "#ff2e9a";
+const ORB_HALO = "rgba(255, 46, 154, .45)";
+const GRID_LINE = "rgba(255, 255, 255, .045)";
+
+let snake;        // [{x, y}, ...] head first, in grid cells
+let dir;          // {x, y} current heading
+let queued;       // next heading, applied on the next step
+let orb;          // {x, y} the glowing orb
+let score;
+let best = 0;
+let stepMs;
+let timer = null;
+let state = "menu";   // menu | playing | paused | over
+
+function randomCell() {
+  return {
+    x: Math.floor(Math.random() * COLS),
+    y: Math.floor(Math.random() * ROWS),
+  };
+}
+
+function onSnake(cell) {
+  return snake.some((s) => s.x === cell.x && s.y === cell.y);
+}
+
+function spawnOrb() {
+  let cell = randomCell();
+  while (onSnake(cell)) cell = randomCell();
+  orb = cell;
+}
+
+function reset() {
+  snake = [{ x: 8, y: 10 }, { x: 7, y: 10 }, { x: 6, y: 10 }];
+  dir = { x: 1, y: 0 };
+  queued = { x: 1, y: 0 };
+  score = 0;
+  stepMs = START_MS;
+  spawnOrb();
+  updateHud();
+}
+
+function updateHud() {
+  scoreEl.textContent = "SCORE " + score;
+  speedEl.textContent = "SPEED x" + (START_MS / stepMs).toFixed(1);
+  bestEl.textContent = "BEST " + best;
+}
+
+function showOverlay(title, text, button) {
+  ovTitle.textContent = title;
+  ovText.textContent = text;
+  ovBtn.textContent = button;
+  overlay.style.display = "flex";
+}
+
+function hideOverlay() {
+  overlay.style.display = "none";
+}
+
+function start() {
+  reset();
+  state = "playing";
+  hideOverlay();
+  clearInterval(timer);
+  timer = setInterval(step, stepMs);
+}
+
+function gameOver() {
+  state = "over";
+  clearInterval(timer);
+  if (score > best) best = score;
+  updateHud();
+  draw();
+  showOverlay(
+    "GAME OVER",
+    "You scored " + score + " orb" + (score === 1 ? "" : "s") +
+      ". Best so far: " + best + ".",
+    "PLAY AGAIN"
+  );
+}
+
+function step() {
+  dir = queued;
+  const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+
+  // Walls and the snake's own body end the run.
+  if (head.x < 0 || head.y < 0 || head.x >= COLS || head.y >= ROWS ||
+      onSnake(head)) {
+    gameOver();
+    return;
+  }
+
+  snake.unshift(head);
+  if (head.x === orb.x && head.y === orb.y) {
+    score += 1;
+    if (stepMs > MIN_MS) {
+      stepMs = Math.max(MIN_MS, stepMs - STEP_MS);
+      clearInterval(timer);
+      timer = setInterval(step, stepMs);
+    }
+    spawnOrb();
+    updateHud();
+  } else {
+    snake.pop();
+  }
+  draw();
+}
+
+function drawGrid() {
+  ctx.strokeStyle = GRID_LINE;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 1; x < COLS; x++) {
+    ctx.moveTo(x * CELL + .5, 0);
+    ctx.lineTo(x * CELL + .5, canvas.height);
+  }
+  for (let y = 1; y < ROWS; y++) {
+    ctx.moveTo(0, y * CELL + .5);
+    ctx.lineTo(canvas.width, y * CELL + .5);
+  }
+  ctx.stroke();
+}
+
+function drawOrb() {
+  const cx = orb.x * CELL + CELL / 2;
+  const cy = orb.y * CELL + CELL / 2;
+  const pulse = 7 + Math.sin(Date.now() / 180) * 2;
+  ctx.save();
+  ctx.shadowColor = ORB;
+  ctx.shadowBlur = 22;
+  ctx.fillStyle = ORB_HALO;
+  ctx.beginPath();
+  ctx.arc(cx, cy, pulse + 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = ORB;
+  ctx.beginPath();
+  ctx.arc(cx, cy, pulse, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.arc(cx - 2, cy - 2, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSnake() {
+  for (let i = snake.length - 1; i >= 0; i--) {
+    const s = snake[i];
+    const fade = 1 - (i / snake.length) * 0.55;
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.shadowColor = SNAKE;
+    ctx.shadowBlur = i === 0 ? 18 : 10;
+    ctx.fillStyle = i === 0 ? SNAKE_HEAD : SNAKE;
+    const pad = i === 0 ? 1 : 2;
+    ctx.fillRect(s.x * CELL + pad, s.y * CELL + pad,
+      CELL - pad * 2, CELL - pad * 2);
+    ctx.restore();
+  }
+  // Eyes on the head, looking where the snake goes.
+  const h = snake[0];
+  const ex = h.x * CELL + CELL / 2 + dir.x * 4;
+  const ey = h.y * CELL + CELL / 2 + dir.y * 4;
+  ctx.fillStyle = "#0b0b14";
+  ctx.beginPath();
+  ctx.arc(ex - 3.5, ey - 3.5, 2, 0, Math.PI * 2);
+  ctx.arc(ex + 3.5, ey + 3.5, 2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#0d0d17";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  drawGrid();
+  drawOrb();
+  drawSnake();
+}
+
+const KEYS = {
+  ArrowUp: { x: 0, y: -1 }, KeyW: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 }, KeyS: { x: 0, y: 1 },
+  ArrowLeft: { x: -1, y: 0 }, KeyA: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 }, KeyD: { x: 1, y: 0 },
+};
+
+function steer(next) {
+  // No reversing straight into the neck.
+  if (next.x === -dir.x && next.y === -dir.y) return;
+  queued = next;
+}
+
+window.addEventListener("keydown", (event) => {
+  if (KEYS[event.code]) {
+    event.preventDefault();
+    if (state === "menu" || state === "over") { start(); return; }
+    if (state === "paused") { state = "playing"; hideOverlay(); }
+    steer(KEYS[event.code]);
+    return;
+  }
+  if (event.code === "KeyR") { start(); return; }
+  if (event.code === "KeyP" || event.code === "Space") {
+    if (state === "playing") {
+      state = "paused";
+      clearInterval(timer);
+      showOverlay("PAUSED", "Take a breath. The orbs will wait.", "RESUME");
+    } else if (state === "paused") {
+      state = "playing";
+      hideOverlay();
+      timer = setInterval(step, stepMs);
+    }
+  }
+  if (event.code === "Enter" && (state === "menu" || state === "over")) start();
+});
+
+ovBtn.addEventListener("click", () => {
+  if (state === "paused") {
+    state = "playing";
+    hideOverlay();
+    timer = setInterval(step, stepMs);
+  } else {
+    start();
+  }
+});
+
+canvas.addEventListener("click", () => {
+  if (state === "menu" || state === "over") start();
+});
+
+// Swipe to steer on touch screens: the swipe's dominant axis wins.
+let touchStart = null;
+canvas.addEventListener("touchstart", (event) => {
+  touchStart = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+  event.preventDefault();
+}, { passive: false });
+canvas.addEventListener("touchend", (event) => {
+  if (!touchStart) return;
+  const dx = event.changedTouches[0].clientX - touchStart.x;
+  const dy = event.changedTouches[0].clientY - touchStart.y;
+  touchStart = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+  if (state === "menu" || state === "over") { start(); return; }
+  if (Math.abs(dx) > Math.abs(dy)) {
+    steer({ x: dx > 0 ? 1 : -1, y: 0 });
+  } else {
+    steer({ x: 0, y: dy > 0 ? 1 : -1 });
+  }
+});
+
+reset();
+draw();
+</script>
+</body>
+</html>
